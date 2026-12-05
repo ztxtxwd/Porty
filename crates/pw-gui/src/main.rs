@@ -13,10 +13,11 @@ mod theme;
 use std::borrow::Cow;
 use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Result;
 use gpui::{
-    px, size, AppContext as _, Application, AssetSource, Bounds, SharedString, WindowBounds,
+    px, size, App, AppContext as _, Application, AssetSource, Bounds, SharedString, WindowBounds,
     WindowOptions,
 };
 use gpui_component::{Root, TitleBar};
@@ -130,6 +131,20 @@ fn main() {
     let application = Application::new().with_assets(Assets);
     let theme_preference = service.theme_preference();
 
+    // macOS does not start a second process when an already-running app is
+    // launched again (Dock icon, Finder, `open`): AppKit asks the running
+    // instance to reopen instead. Closing the last window does not quit GPUI,
+    // so without this handler the app would linger in the Dock with no way to
+    // get its window back until the process was killed.
+    application.on_reopen({
+        let service = service.clone();
+        let runtime_handle = runtime.handle().clone();
+        move |cx| {
+            let _runtime_guard = runtime_handle.enter();
+            reopen_main_window(cx, service.clone());
+        }
+    });
+
     application.run(move |cx| {
         // Keep the Tokio runtime alive and make it the thread-local context.
         // UI callbacks run on this thread; code that needs to spawn must find
@@ -140,33 +155,64 @@ fn main() {
         theme::apply_at_startup(theme_preference, cx);
         app::init(cx);
 
-        let bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
-        #[allow(unused_mut)]
-        let mut options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitleBar::title_bar_options()),
-            window_min_size: Some(size(px(940.), px(560.))),
-            app_id: Some("porty".to_string()),
-            ..Default::default()
-        };
-        // On Linux the custom TitleBar draws the window controls itself.
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        {
-            options.window_decorations = Some(gpui::WindowDecorations::Client);
+        if let Err(err) = open_main_window(cx, service.clone()) {
+            tracing::error!("could not open the main window: {err:#}");
         }
-
-        let service = service.clone();
-        cx.spawn(async move |cx| {
-            cx.open_window(options, move |window, cx| {
-                let service = service.clone();
-                let view = cx.new(|cx| app::PortyApp::new(service, window, cx));
-                cx.new(|cx| Root::new(view, window, cx))
-            })?;
-            tracing::info!("main window opened");
-            Ok::<_, anyhow::Error>(())
-        })
-        .detach();
     });
+}
+
+/// Window options shared by the first launch and later reopens.
+fn main_window_options(cx: &App) -> WindowOptions {
+    let bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
+    #[allow(unused_mut)]
+    let mut options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(TitleBar::title_bar_options()),
+        window_min_size: Some(size(px(940.), px(560.))),
+        app_id: Some("porty".to_string()),
+        ..Default::default()
+    };
+    // On Linux the custom TitleBar draws the window controls itself.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        options.window_decorations = Some(gpui::WindowDecorations::Client);
+    }
+    options
+}
+
+/// Open the workspace window and bring the application to the front. The
+/// engine lives outside the window, so a reopened window keeps every active
+/// forwarding rule and SSH session.
+fn open_main_window(cx: &mut App, service: Arc<Porty>) -> Result<()> {
+    let options = main_window_options(cx);
+    let handle = cx.open_window(options, move |window, cx| {
+        let service = service.clone();
+        let view = cx.new(|cx| app::PortyApp::new(service, window, cx));
+        cx.new(|cx| Root::new(view, window, cx))
+    })?;
+    cx.activate(true);
+    tracing::info!(window = ?handle.window_id(), "main window opened");
+    Ok(())
+}
+
+/// Handle a reopen request from the Dock or Finder. When a window still
+/// exists (e.g. it was minimized) bring it forward; otherwise build a fresh
+/// one on top of the running engine.
+fn reopen_main_window(cx: &mut App, service: Arc<Porty>) {
+    if let Some(handle) = cx.windows().first().copied() {
+        if handle
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+        {
+            cx.activate(true);
+            return;
+        }
+    }
+
+    tracing::info!("no window left; reopening the main window");
+    if let Err(err) = open_main_window(cx, service) {
+        tracing::error!("could not reopen the main window: {err:#}");
+    }
 }
 
 /// Log to `Porty/logs/porty.log` because GUI-subsystem builds have no visible

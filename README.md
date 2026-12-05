@@ -98,6 +98,10 @@ build passes; see the script header for the exact commands. The bundled
 packages an arm64 `Porty.app` (ad-hoc signed, not notarized) with
 `packaging/macos/Info.plist` and `assets/icon.icns`.
 
+Closing the window does not quit the app — active forwards and SSH sessions
+keep running. Click the Dock icon (or launch `Porty.app` again) to reopen the
+window; this matches how single-instance macOS apps behave.
+
 ## Configuration
 
 The app stores settings in the platform config directory:

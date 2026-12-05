@@ -26,8 +26,8 @@ fn main() {
     );
     resource.set("LegalCopyright", "MIT License");
     resource.set("OriginalFilename", "porty.exe");
-    resource.set("FileVersion", "0.1.0.0");
-    resource.set("ProductVersion", "0.1.0");
+    resource.set("FileVersion", &format!("{}.0", env!("CARGO_PKG_VERSION")));
+    resource.set("ProductVersion", env!("CARGO_PKG_VERSION"));
     resource
         .compile()
         .expect("failed to embed Windows resources");

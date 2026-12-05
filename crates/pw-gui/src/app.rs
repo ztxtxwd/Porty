@@ -752,7 +752,7 @@ impl PortyApp {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child("v0.1.0"),
+                            .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
                     ),
             )
             .into_any_element()

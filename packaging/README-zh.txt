@@ -1,4 +1,4 @@
-Porty v0.1.2 — 原生 SSH 端口转发 + 远程端口自动发现
+Porty v0.1.3 — 原生 SSH 端口转发 + 远程端口自动发现
 =====================================================
 
 纯 Rust + GPUI，原生 GPU 渲染，无 Electron。
@@ -21,6 +21,11 @@ Porty v0.1.2 — 原生 SSH 端口转发 + 远程端口自动发现
   • 认证优先级：系统 SSH Agent（Windows OpenSSH Authentication Agent 服务 /
     Pageant、macOS ssh-agent）→ ~/.ssh/id_ed25519、id_rsa 等私钥 → 密码。
   • 密码只保存在内存中，不会写入磁盘。
+
+【macOS 窗口行为】
+  • 关闭窗口不会退出 Porty，正在运行的转发和 SSH 连接会继续工作。
+  • 再次点按 Dock 图标（或重新打开 Porty.app）即可恢复窗口；
+    程序不会重复启动，也不会丢失会话。
 
 【常用操作】
   • 选中主机 → Connect。
